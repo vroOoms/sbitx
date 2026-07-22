@@ -39,6 +39,11 @@ static pthread_t ft8_thread;
 static int ft8_tx1st = 1;
 void ft8_tx(char *message, int freq);
 void ft8_interpret(char *received, char *transmit);
+void ft8_process(char *message, int operation);
+#ifndef FT8_START_QSO
+#define FT8_START_QSO 1
+#endif
+static char ft8_pending_qso[256] = ""; // QSO request parked while we transmit
 extern void call_wipe();
 
 // how to handle a command option
@@ -653,6 +658,12 @@ void ft8_poll(int seconds, int tx_is_on){
 		if (ft8_tx_nsamples == 0){
 			tx_off();
 			ft8_repeat = ft8_repeat_save;
+			if (ft8_pending_qso[0]){ // a request parked during this TX
+				char pq[256];
+				strcpy(pq, ft8_pending_qso);
+				ft8_pending_qso[0] = 0;
+				ft8_process(pq, FT8_START_QSO);
+			}
 		}
 		return;
 	}
@@ -748,6 +759,16 @@ int ft8_message_tokenize(char *message){
 // as a reply to someone's cq or as a 'break' with signal report to
 // a concluding qso
 void ft8_on_start_qso(char *message){
+	if (is_in_tx()){
+		// never cut a transmission that is on the air: a decode batch
+		// often lands a second or two into the NEXT slot - which can be
+		// our own TX slot - so starting the reply here used to abort the
+		// live transmission mid-message. Park the request instead; it
+		// fires the moment the current TX completes. The latest wins.
+		strncpy(ft8_pending_qso, message, 255);
+		ft8_pending_qso[255] = 0;
+		return;
+	}
 	modem_abort();
 	tx_off();
 	call_wipe();
@@ -891,4 +912,5 @@ void ft8_init(){
 void ft8_abort(){
 	ft8_tx_nsamples = 0;
 	ft8_repeat = 0;
+	ft8_pending_qso[0] = 0;
 }
