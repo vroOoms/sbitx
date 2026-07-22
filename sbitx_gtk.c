@@ -442,6 +442,7 @@ int do_text(struct field *f, cairo_t *gfx, int event, int a, int b, int c);
 int do_status(struct field *f, cairo_t *gfx, int event, int a, int b, int c);
 int do_console(struct field *f, cairo_t *gfx, int event, int a, int b, int c);
 int do_pitch(struct field *f, cairo_t *gfx, int event, int a, int b, int c);
+int do_sidetone(struct field *f, cairo_t *gfx, int event, int a, int b, int c);
 int do_kbd(struct field *f, cairo_t *gfx, int event, int a, int b, int c);
 int do_toggle_kbd(struct field *f, cairo_t *gfx, int event, int a, int b, int c);
 int do_mouse_move(struct field *f, cairo_t *gfx, int event, int a, int b, int c);
@@ -614,7 +615,7 @@ struct field main_controls[] = {
     "", 50, 1000, 50, CW_CONTROL},
 	{ "#tx_pitch", NULL, 400, -1000, 50, 50, "TX_PITCH", 40, "600", FIELD_NUMBER, FONT_FIELD_VALUE, 
     "", 300, 3000, 10, FT8_CONTROL},
-	{ "sidetone", NULL, 1000, -1000, 50, 50, "SIDETONE", 40, "25", FIELD_NUMBER, FONT_FIELD_VALUE, 
+	{ "sidetone", do_sidetone, 1000, -1000, 50, 50, "SIDETONE", 40, "25", FIELD_NUMBER, FONT_FIELD_VALUE, 
     "", 0, 100, 5, CW_CONTROL},
 	{"#sent_exchange", NULL, 1000, -1000, 400, 149, "SENT_EXCHANGE", 70, "", FIELD_TEXT, FONT_SMALL, 
 		"", 0,10,1, COMMON_CONTROL},
@@ -2649,6 +2650,23 @@ int do_pitch(struct field *f, cairo_t *gfx, int event, int a, int b, int c){
 	return 0;
 }
 
+int do_sidetone(struct field *f, cairo_t *gfx, int event, int a, int b, int c){
+	int v = atoi(f->value);
+	if (event == FIELD_EDIT){
+		if (a == MIN_KEY_UP && v + f->step <= f->max)
+			v += f->step;
+		else if (a == MIN_KEY_DOWN && v - f->step >= f->min)
+			v -= f->step;
+		sprintf(f->value, "%d", v);
+		update_field(f);
+		char buff[30], response[20];
+		sprintf(buff, "sidetone=%d", v);
+		sdr_request(buff, response);
+		return 1;
+	}
+	return 0;
+}
+
 int do_bandwidth(struct field *f, cairo_t *gfx, int event, int a, int b, int c){
 
 	int	v = atoi(f->value);
@@ -3888,6 +3906,17 @@ gboolean ui_tick(gpointer gook){
 		update_field(f);
 		update_titlebar();
 
+		{	// push the saved SIDETONE level to the DSP once at startup:
+			// without this the DSP keeps its compile-time default (full
+			// volume) until the control is first touched
+			static int sidetone_pushed = 0;
+			if (!sidetone_pushed && millis() > 5000){
+				sidetone_pushed = 1;
+				char sb[30], sr[20];
+				sprintf(sb, "sidetone=%d", atoi(get_field("sidetone")->value));
+				sdr_request(sb, sr);
+			}
+		}
 		if (digitalRead(ENC1_SW) == 0){
 			//flip between mode and volume
 			if (f_focus && !strcmp(f_focus->label, "AUDIO"))
